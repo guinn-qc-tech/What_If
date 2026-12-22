@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#172d2a">
+<title>Both Sides</title>
+<style>
+:root{color-scheme:light;--ink:#20332e;--muted:#52645e;--paper:#f5f4ee;--line:#d7ddd5;--accent:#255e4e;--card:#fff;--danger:#9b3535}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:680px;margin:auto;padding:24px 16px 40px}h1{font-size:2rem;margin:0;letter-spacing:-1px}h2{font-size:1.25rem;margin:0 0 12px}p{margin:0 0 12px}.muted{color:var(--muted);font-size:.9rem}
+header{margin:4px 0 22px}.panel,.entry{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px;margin-bottom:16px;box-shadow:0 2px 8px #20332e08}
+label{display:block;font-weight:650;margin:0 0 6px}textarea{display:block;width:100%;min-height:100px;padding:12px;border:1px solid #aab8b0;border-radius:10px;background:#fcfdfb;color:inherit;font:inherit;resize:vertical;margin:0 0 16px}textarea:focus,button:focus-visible{outline:3px solid #619c87;outline-offset:2px}
+button{font:inherit;font-weight:650;min-height:44px;border:1px solid transparent;border-radius:9px;padding:10px 14px;cursor:pointer;background:var(--accent);color:white}button.secondary{background:transparent;color:var(--accent);border-color:#9eb9ad}button.danger{background:transparent;color:var(--danger);border-color:#d7a9a9}button.full{width:100%}
+.actions,.section-head,.entry-head{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:space-between}.section-head{margin:24px 0 10px}.section-head h2{margin:0}.entry-head{margin-bottom:14px}.entry-head time{font-weight:650;font-size:.9rem}.tag{font-size:.75rem;background:#e7eee8;padding:4px 8px;border-radius:20px}.entry h3{font-size:.9rem;margin:14px 0 4px}.answer{white-space:pre-wrap;overflow-wrap:anywhere;font-size:1rem;margin:0;color:var(--ink)}.entry textarea{min-height:90px}.entry .actions{justify-content:space-between}.status{min-height:1.5em;font-size:.9rem;color:var(--accent);margin-top:8px}.error{color:var(--danger)}footer{font-size:.85rem;color:var(--muted);margin-top:24px}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e6eee8;--muted:#a9bcb2;--paper:#16201b;--card:#202c25;--line:#3a4a41;--accent:#9ad5b9;--danger:#ffaeae}textarea{background:#17231c;border-color:#647a6b}button{background:#9ad5b9;color:#16201b}.tag{background:#344a3b}button.secondary{color:var(--accent)}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<h1>Both Sides</h1>
+<p class="muted">Consider both possibilities. See what actually happens.</p>
+</header>
+<section class="panel" aria-labelledby="new-title">
+<h2 id="new-title">New entry</h2>
+<form id="prediction">
+<label for="wrong">What can go wrong?</label>
+<textarea id="wrong" required maxlength="10000" placeholder="What am I worried might happen?"></textarea>
+<label for="right">What can go right?</label>
+<textarea id="right" required maxlength="10000" placeholder="What good outcome is possible?"></textarea>
+<button class="full" type="submit">Save predictions</button>
+</form>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+</section>
+<section aria-labelledby="history-title">
+<div class="section-head">
+<h2 id="history-title">My history</h2>
+<button id="delete-old" class="danger" type="button">Erase older than 30 days</button>
+</div>
+<p id="count" class="muted"></p>
+<div id="history"></div>
+</section>
+<footer>Entries stay in this browser on this device, not on GitHub. Clearing site data or using a different browser or address may make them unavailable. No account or internet service is needed to store them.</footer>
+</main>
+<script>
+"use strict";
+const KEY = "snailcode.both-sides.entries.v1";
+const $ = id => document.getElementById(id);
+let entries = [];
+let available = true;
+function notice(message, error = false) {
+  $("status").textContent = message;
+  $("status").classList.toggle("error", error);
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw !== null) {
+      const data = JSON.parse(raw);
+      if (!Array.isArray(data) || !data.every(e => e && typeof e.id === "string" &&
+        Number.isFinite(e.created) && typeof e.wrong === "string" &&
+        typeof e.right === "string" && typeof e.outcome === "string")) {
+        throw new Error("Invalid history");
+      }
+      entries = data;
+    }
+    // Check that browser storage is writable without touching existing entries.
+    const test = KEY + ".test";
+    localStorage.setItem(test, "1");
+    localStorage.removeItem(test);
+  } catch {
+    available = false;
+    notice("Saved history cannot be opened or storage is unavailable. Existing data has not been erased.", true);
+  }
+}
+function persist(next) {
+  if (!available) {
+    notice("Local storage is unavailable. Nothing was changed.", true);
+    return false;
+  }
+  try {
+    localStorage.setItem(KEY, JSON.stringify(next));
+    entries = next;
+    return true;
+  } catch {
+    notice("Could not save. Your previous history is unchanged. Free up browser storage and try again.", true);
+    return false;
+  }
+}
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function button(text, className, callback) {
+  const node = element("button", text, className);
+  node.type = "button";
+  node.addEventListener("click", callback);
+  return node;
+}
+function render() {
+  const history = $("history");
+  history.replaceChildren();
+  $("count").textContent = entries.length + (entries.length === 1 ? " saved entry" : " saved entries");
+  const cutoff = Date.now() - 30 * 86400000;
+  $("delete-old").disabled = !available || !entries.some(e => e.created < cutoff);
+  if (!entries.length) {
+    history.append(element("p", "No entries yet. Save your first pair above.", "muted"));
+    return;
+  }
+  for (const entry of [...entries].sort((a,b) => b.created - a.created)) {
+    const card = element("article", undefined, "entry");
+    const head = element("div", undefined, "entry-head");
+    const date = element("time", new Date(entry.created).toLocaleString());
+    date.dateTime = new Date(entry.created).toISOString();
+    const tag = element("span", entry.outcome.trim() ? "Outcome saved" : "Outcome pending", "tag");
+    head.append(date, tag);
+    card.append(head,
+      element("h3", "What can go wrong?"), element("p", entry.wrong, "answer"),
+      element("h3", "What can go right?"), element("p", entry.right, "answer"));
+    const label = element("label", "Outcome");
+    const outcome = element("textarea");
+    outcome.id = "outcome-" + entry.id;
+    label.htmlFor = outcome.id;
+    outcome.maxLength = 10000;
+    outcome.placeholder = "What actually happened? You can come back when you know.";
+    outcome.value = entry.outcome;
+    const feedback = element("p", "", "muted");
+    feedback.setAttribute("role", "status");
+    const actions = element("div", undefined, "actions");
+    actions.append(button("Save outcome", "", () => {
+      if (persist(entries.map(e => e.id === entry.id ? {...e, outcome: outcome.value.trim()} : e))) {
+        tag.textContent = outcome.value.trim() ? "Outcome saved" : "Outcome pending";
+        feedback.textContent = "Outcome saved on this device.";
+      } else {
+        feedback.textContent = "Not saved. Your text is still here; please try again.";
+      }
+    }), button("Erase entry", "danger", () => {
+      if (confirm("Permanently erase this entry and its outcome?") &&
+          persist(entries.filter(e => e.id !== entry.id))) {
+        render();
+        notice("Entry erased.");
+      }
+    }));
+    card.append(label, outcome, actions, feedback);
+    history.append(card);
+  }
+}
+$("prediction").addEventListener("submit", event => {
+  event.preventDefault();
+  const wrong = $("wrong").value.trim();
+  const right = $("right").value.trim();
+  if (!wrong || !right) {
+    notice("Enter at least one possibility on each side.", true);
+    return;
+  }
+  const id = globalThis.crypto?.randomUUID?.() || (Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+  if (persist([{id, created:Date.now(), wrong, right, outcome:""}, ...entries])) {
+    $("prediction").reset();
+    render();
+    notice("Predictions saved. Add the outcome below whenever it happens.");
+  }
+});
+$("delete-old").addEventListener("click", () => {
+  const cutoff = Date.now() - 30 * 86400000;
+  const next = entries.filter(e => e.created >= cutoff);
+  const n = entries.length - next.length;
+  if (n && confirm("Permanently erase " + n + " entr" + (n === 1 ? "y" : "ies") + " older than 30 days, including their outcomes?") && persist(next)) {
+    render();
+    notice(n + " old entries erased.");
+  }
+});
+load();
+render();
+</script>
+</body>
+</html>
